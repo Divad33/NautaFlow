@@ -1,0 +1,150 @@
+package com.nautaflow.app.service
+
+import android.app.*
+import android.content.Context
+import android.content.Intent
+import android.graphics.PixelFormat
+import android.os.*
+import android.provider.Settings
+import android.view.*
+import android.widget.TextView
+import androidx.core.app.NotificationCompat
+import com.nautaflow.app.MainActivity
+import com.nautaflow.app.R
+import java.util.Locale
+
+class TimerService : Service() {
+    private val handler = Handler(Looper.getMainLooper())
+    private var endAt = 0L
+    private var windowManager: WindowManager? = null
+    private var bubble: TextView? = null
+    private var layoutParams: WindowManager.LayoutParams? = null
+    private var lastAlert = -1
+
+    override fun onBind(intent: Intent?) = null
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> { stopSelf(); return START_NOT_STICKY }
+            ACTION_START -> {
+                val seconds = intent.getLongExtra(EXTRA_SECONDS, 270L * 60L).coerceAtLeast(1)
+                endAt = SystemClock.elapsedRealtime() + seconds * 1000L
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putLong(KEY_END, endAt).apply()
+                lastAlert = -1
+            }
+            else -> {
+                val saved = getSharedPreferences(PREFS, MODE_PRIVATE).getLong(KEY_END, 0L)
+                if (saved > SystemClock.elapsedRealtime()) endAt = saved else { stopSelf(); return START_NOT_STICKY }
+            }
+        }
+        startForeground(NOTIFICATION_ID, notification("Preparando temporizador…"))
+        if (Settings.canDrawOverlays(this)) showBubble()
+        handler.removeCallbacks(tick)
+        handler.post(tick)
+        return START_STICKY
+    }
+
+    private val tick = object : Runnable {
+        override fun run() {
+            val remaining = ((endAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L) / 1000L)
+            val formatted = formatTime(remaining)
+            bubble?.text = formatted
+            updateNotification(formatted)
+            val threshold = when {
+                remaining <= 300 -> 5
+                remaining <= 900 -> 15
+                remaining <= 1800 -> 30
+                else -> -1
+            }
+            if (threshold != -1 && threshold != lastAlert) {
+                lastAlert = threshold
+                val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+                manager.notify(ALERT_ID, NotificationCompat.Builder(this@TimerService, CHANNEL)
+                    .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                    .setContentTitle("NautaFlow · Aviso de tiempo")
+                    .setContentText("Quedan $threshold minutos de tu temporizador.")
+                    .setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).build())
+            }
+            if (remaining <= 0) {
+                bubble?.text = "00:00:00"
+                stopSelf()
+            } else handler.postDelayed(this, 1000L)
+        }
+    }
+
+    private fun showBubble() {
+        if (bubble != null || !Settings.canDrawOverlays(this)) return
+        val view = TextView(this).apply {
+            text = "--:--:--"
+            textSize = 14f
+            setTextColor(0xFFFFFFFF.toInt())
+            setPadding(22, 14, 22, 14)
+            setBackgroundColor(0xEE5146A8.toInt())
+            elevation = 12f
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = 24; y = 220 }
+        var startX = 0; var startY = 0; var touchX = 0f; var touchY = 0f
+        view.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> { startX = params.x; startY = params.y; touchX = event.rawX; touchY = event.rawY; true }
+                MotionEvent.ACTION_MOVE -> { params.x = startX + (event.rawX - touchX).toInt(); params.y = startY + (event.rawY - touchY).toInt(); windowManager?.updateViewLayout(view, params); true }
+                else -> false
+            }
+        }
+        try { windowManager?.addView(view, params); bubble = view; layoutParams = params } catch (_: Exception) { bubble = null }
+    }
+
+    private fun notification(time: String) = NotificationCompat.Builder(this, CHANNEL)
+        .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+        .setContentTitle("NautaFlow · Tiempo de sesión")
+        .setContentText("Tiempo restante: $time")
+        .setOngoing(true).setOnlyAlertOnce(true)
+        .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        .addAction(android.R.drawable.ic_delete, "Detener", PendingIntent.getService(this, 1, Intent(this, TimerService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        .build()
+
+    private fun updateNotification(time: String) {
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, notification(time))
+    }
+    private fun createChannel() {
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Temporizador NautaFlow", NotificationManager.IMPORTANCE_LOW))
+    }
+    override fun onDestroy() {
+        handler.removeCallbacks(tick)
+        try { bubble?.let { windowManager?.removeView(it) } } catch (_: Exception) { }
+        bubble = null
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(KEY_END).apply()
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION_ID)
+        super.onDestroy()
+    }
+    private fun formatTime(seconds: Long): String = String.format(Locale.getDefault(), "%02d:%02d:%02d", seconds / 3600, (seconds % 3600) / 60, seconds % 60)
+
+    companion object {
+        const val ACTION_START = "com.nautaflow.START_TIMER"
+        const val ACTION_STOP = "com.nautaflow.STOP_TIMER"
+        const val EXTRA_SECONDS = "seconds"
+        private const val CHANNEL = "nautaflow_timer"
+        private const val NOTIFICATION_ID = 301
+        private const val ALERT_ID = 302
+        private const val PREFS = "nautaflow_timer"
+        private const val KEY_END = "end_elapsed"
+        fun start(context: Context, seconds: Long) {
+            val intent = Intent(context, TimerService::class.java).setAction(ACTION_START).putExtra(EXTRA_SECONDS, seconds)
+            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+        }
+        fun stop(context: Context) { context.startService(Intent(context, TimerService::class.java).setAction(ACTION_STOP)) }
+    }
+}
