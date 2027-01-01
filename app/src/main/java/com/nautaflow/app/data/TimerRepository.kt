@@ -75,16 +75,26 @@ class TimerRepository(context: Context) {
             persistence.markUncertain()
             return
         }
-        val nowElapsed = SystemClock.elapsedRealtime()
-        val end = saved.endElapsedRealtime
-        if (end <= nowElapsed) {
-            persistence.markStopped()
-            return
+        when (val recovery = TimerLogic.recovery(
+            saved.bootCount,
+            boot,
+            saved.endElapsedRealtime,
+            SystemClock.elapsedRealtime()
+        )) {
+            TimerLogic.Recovery.Uncertain -> {
+                mutableState.value = TimerState(recoveryUncertain = true)
+                persistence.markUncertain()
+            }
+            TimerLogic.Recovery.Expired -> persistence.markStopped()
+            is TimerLogic.Recovery.Running -> {
+                val duration = saved.durationSeconds.takeIf { it > 0L } ?: recovery.remainingSeconds
+                val alerts = setOf(5, 15, 30).filter { saved.firedAlertsMask and alertBit(it) != 0 }.toSet()
+                mutableState.value = TimerState(
+                    true, recovery.remainingSeconds, duration, saved.endElapsedRealtime,
+                    saved.startedWallTime, saved.endWallTime, boot, alerts, false
+                )
+            }
         }
-        val remaining = (end - nowElapsed) / 1000L
-        val duration = saved.durationSeconds.takeIf { it > 0L } ?: remaining
-        val alerts = setOf(5, 15, 30).filter { saved.firedAlertsMask and alertBit(it) != 0 }.toSet()
-        mutableState.value = TimerState(true, remaining, duration, end, saved.startedWallTime, saved.endWallTime, boot, alerts, false)
     }
 
     private fun currentBootCount(): Int = try {
