@@ -45,8 +45,6 @@ class TimerRepository(context: Context) {
         }
         val next = current.copy(remainingSeconds = remaining)
         mutableState.value = next
-        val persisted = persistence.read()
-        if (persisted != null) persistence.save(persisted.copy(lastWallTime = System.currentTimeMillis()))
         return next
     }
 
@@ -67,7 +65,7 @@ class TimerRepository(context: Context) {
         val saved = persistence.read() ?: return
         if (!saved.running) return
         val boot = currentBootCount()
-        if (saved.bootCount >= 0 && boot >= 0 && saved.bootCount != boot) {
+        if (saved.bootCount < 0 || boot < 0 || saved.bootCount != boot) {
             // A reboot invalidates elapsedRealtime. Wall time may have been edited while powered off.
             mutableState.value = TimerState(recoveryUncertain = true)
             persistence.markStopped()
