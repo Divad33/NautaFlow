@@ -158,6 +158,7 @@ class TimerService : Service() {
     companion object {
         const val ACTION_START = "com.nautaflow.START_TIMER"
         const val ACTION_STOP = "com.nautaflow.STOP_TIMER"
+        const val ACTION_RESUME = "com.nautaflow.RESUME_TIMER"
         const val EXTRA_SECONDS = "seconds"
         private const val CHANNEL = "nautaflow_timer"
         private const val NOTIFICATION_ID = 301
