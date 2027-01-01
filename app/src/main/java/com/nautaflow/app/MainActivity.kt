@@ -74,16 +74,15 @@ private fun NautaFlowApp() {
 @Composable
 private fun HomeScreen(modifier: Modifier, store: AppStore, onPlans: () -> Unit, onNauta: () -> Unit, dark: Boolean, onTheme: () -> Unit) {
     val context = LocalContext.current
-    var running by remember { mutableStateOf(false) }
-    var remaining by remember { mutableLongStateOf(0L) }
-    var endTime by remember { mutableLongStateOf(0L) }
+    val timerRepository = remember { (context.applicationContext as NautaFlowApplication).timerRepository }
+    val timerState by timerRepository.state.collectAsState()
     var showTimer by remember { mutableStateOf(false) }
     val overlayLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
     val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    LaunchedEffect(running, endTime) {
-        while (running) {
-            remaining = ((endTime - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
-            if (remaining == 0L) running = false
+    LaunchedEffect(timerState.isRunning) {
+        if (timerState.isRunning) TimerService.resume(context)
+        while (timerState.isRunning) {
+            timerRepository.refresh()
             delay(1000)
         }
     }
@@ -101,9 +100,9 @@ private fun HomeScreen(modifier: Modifier, store: AppStore, onPlans: () -> Unit,
             Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("CENTRO DE CONTROL", style = MaterialTheme.typography.labelMedium)
-                    Text(if (running) "Temporizador activo" else "Todo listo para conectar", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(if (running) formatTime(remaining) else "Administra tu sesión Nauta desde un solo lugar.", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                    if (running) Text("Conteo local iniciado manualmente", style = MaterialTheme.typography.bodySmall)
+                    Text(if (timerState.isRunning) "Temporizador activo" else "Todo listo para conectar", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(if (timerState.isRunning) formatTime(timerState.remainingSeconds) else "Administra tu sesión Nauta desde un solo lugar.", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                    if (timerState.isRunning) Text("Conteo local iniciado manualmente", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -123,9 +122,9 @@ private fun HomeScreen(modifier: Modifier, store: AppStore, onPlans: () -> Unit,
                         Text("Burbuja de tiempo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
                     Text("Inicia un conteo y mantenlo visible sobre otras aplicaciones. Necesita permiso para mostrarse encima de otras apps.", style = MaterialTheme.typography.bodyMedium)
-                    if (running) {
-                        Text(formatTime(remaining), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                        OutlinedButton(onClick = { TimerService.stop(context); running = false; remaining = 0 }) { Icon(Icons.Default.Stop, null); Spacer(Modifier.width(8.dp)); Text("Detener") }
+                    if (timerState.isRunning) {
+                        Text(formatTime(timerState.remainingSeconds), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                        OutlinedButton(onClick = { TimerService.stop(context) }) { Icon(Icons.Default.Stop, null); Spacer(Modifier.width(8.dp)); Text("Detener") }
                     } else {
                         Button(onClick = { showTimer = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Iniciar temporizador") }
                     }
@@ -153,6 +152,14 @@ private fun HomeScreen(modifier: Modifier, store: AppStore, onPlans: () -> Unit,
             }) { Icon(Icons.Default.BatterySaver, null); Spacer(Modifier.width(8.dp)); Text("Revisar optimización de batería") }
         }
     }
+    if (timerState.recoveryUncertain) {
+        AlertDialog(
+            onDismissRequest = { timerRepository.stop() },
+            title = { Text("Revisar temporizador") },
+            text = { Text("El dispositivo se reinició. Android no permite verificar con exactitud el tiempo transcurrido si el reloj pudo cambiar durante el apagado. El temporizador anterior se ha detenido para evitar mostrar un tiempo incorrecto.") },
+            confirmButton = { TextButton(onClick = { timerRepository.stop() }) { Text("Entendido") } }
+        )
+    }
     if (showTimer) {
         var minutes by remember { mutableStateOf("270") }
         AlertDialog(
@@ -173,7 +180,6 @@ private fun HomeScreen(modifier: Modifier, store: AppStore, onPlans: () -> Unit,
                 }
                 if (Build.VERSION.SDK_INT >= 33) notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 TimerService.start(context, mins * 60)
-                remaining = mins * 60; endTime = System.currentTimeMillis() + remaining * 1000; running = true
                 store.addHistory("Temporizador iniciado · ${SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(Date())} · $mins min")
                 showTimer = false
             }) { Text("Iniciar") } },
