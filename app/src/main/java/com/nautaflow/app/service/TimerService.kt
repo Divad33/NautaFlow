@@ -165,7 +165,7 @@ class TimerService : Service() {
 
         fun start(context: Context, seconds: Long) {
             val intent = Intent(context, TimerService::class.java).setAction(ACTION_START).putExtra(EXTRA_SECONDS, seconds)
-            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+            context.startService(intent)
         }
 
         fun stop(context: Context) {
