@@ -63,12 +63,16 @@ class TimerRepository(context: Context) {
     @Synchronized
     private fun restore() {
         val saved = persistence.read() ?: return
+        if (saved.recoveryUncertain) {
+            mutableState.value = TimerState(recoveryUncertain = true)
+            return
+        }
         if (!saved.running) return
         val boot = currentBootCount()
         if (saved.bootCount < 0 || boot < 0 || saved.bootCount != boot) {
             // A reboot invalidates elapsedRealtime. Wall time may have been edited while powered off.
             mutableState.value = TimerState(recoveryUncertain = true)
-            persistence.markStopped()
+            persistence.markUncertain()
             return
         }
         val nowElapsed = SystemClock.elapsedRealtime()
@@ -90,7 +94,7 @@ class TimerRepository(context: Context) {
     private fun TimerState.toPersisted(startElapsed: Long, wall: Long) = PersistedTimer(
         isRunning, deadlineElapsedRealtime, startElapsed, startedAtWallTime,
         endAtWallTime, bootCount, durationSeconds,
-        firedAlerts.fold(0) { acc, value -> acc or alertBit(value) }, wall
+        firedAlerts.fold(0) { acc, value -> acc or alertBit(value) }, wall, false
     )
 
     private fun alertBit(minutes: Int) = when (minutes) { 5 -> 1; 15 -> 2; 30 -> 4; else -> 0 }
