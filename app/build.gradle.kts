@@ -4,6 +4,29 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val releaseSigningRequested = gradle.startParameter.taskNames.any {
+    it.contains("release", ignoreCase = true)
+}
+val signingStorePath = providers.environmentVariable("NAUTAFLOW_KEYSTORE_PATH").orNull
+val signingStorePassword = providers.environmentVariable("NAUTAFLOW_KEYSTORE_PASSWORD").orNull
+val signingKeyAlias = providers.environmentVariable("NAUTAFLOW_KEY_ALIAS").orNull
+val signingKeyPassword = providers.environmentVariable("NAUTAFLOW_KEY_PASSWORD").orNull
+
+if (releaseSigningRequested) {
+    val missing = buildList {
+        if (signingStorePath.isNullOrBlank()) add("NAUTAFLOW_KEYSTORE_PATH")
+        if (signingStorePassword.isNullOrBlank()) add("NAUTAFLOW_KEYSTORE_PASSWORD")
+        if (signingKeyAlias.isNullOrBlank()) add("NAUTAFLOW_KEY_ALIAS")
+        if (signingKeyPassword.isNullOrBlank()) add("NAUTAFLOW_KEY_PASSWORD")
+    }
+    if (missing.isNotEmpty()) {
+        throw GradleException("Release signing configuration is incomplete. Required environment variables are missing: ${missing.joinToString()}.")
+    }
+    if (!java.io.File(signingStorePath!!).isFile) {
+        throw GradleException("Release signing keystore file is missing or unavailable.")
+    }
+}
+
 android {
     namespace = "com.nautaflow.app"
     compileSdk = 35
@@ -21,6 +44,25 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+
+    signingConfigs {
+        if (releaseSigningRequested) {
+            create("permanentRelease") {
+                storeFile = java.io.File(signingStorePath!!)
+                storePassword = signingStorePassword!!
+                keyAlias = signingKeyAlias!!
+                keyPassword = signingKeyPassword!!
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            if (releaseSigningRequested) {
+                signingConfig = signingConfigs.getByName("permanentRelease")
+            }
+        }
+    }
 }
 
 dependencies {
