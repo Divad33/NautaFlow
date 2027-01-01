@@ -101,7 +101,7 @@ private fun HomeScreen(modifier: Modifier, store: AppStore, onPlans: () -> Unit,
                     Text("CENTRO DE CONTROL", style = MaterialTheme.typography.labelMedium)
                     Text(if (timerState.isRunning) "Temporizador activo" else "Todo listo para conectar", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(if (timerState.isRunning) formatTime(timerState.remainingSeconds) else "Administra tu sesión Nauta desde un solo lugar.", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                    if (running) Text("Conteo local iniciado manualmente", style = MaterialTheme.typography.bodySmall)
+                    if (timerState.isRunning) Text("Conteo local iniciado manualmente", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -121,7 +121,7 @@ private fun HomeScreen(modifier: Modifier, store: AppStore, onPlans: () -> Unit,
                         Text("Burbuja de tiempo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
                     Text("Inicia un conteo y mantenlo visible sobre otras aplicaciones. Necesita permiso para mostrarse encima de otras apps.", style = MaterialTheme.typography.bodyMedium)
-                    if (running) {
+                    if (timerState.isRunning) {
                         Text(formatTime(timerState.remainingSeconds), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                         OutlinedButton(onClick = { TimerService.stop(context) }) { Icon(Icons.Default.Stop, null); Spacer(Modifier.width(8.dp)); Text("Detener") }
                     } else {
