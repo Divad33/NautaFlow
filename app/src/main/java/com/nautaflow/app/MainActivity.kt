@@ -80,6 +80,7 @@ private fun HomeScreen(modifier: Modifier, store: AppStore, onPlans: () -> Unit,
     val overlayLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
     val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(timerState.isRunning) {
+        if (timerState.isRunning) TimerService.resume(context)
         while (timerState.isRunning) {
             timerRepository.refresh()
             delay(1000)
