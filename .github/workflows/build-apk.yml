@@ -77,15 +77,64 @@ jobs:
             exit 1
           fi
 
-          if ! keytool -list -keystore "$keystore_path" \
-            -storepass "$NAUTAFLOW_KEYSTORE_PASSWORD" \
-            -alias "$NAUTAFLOW_KEY_ALIAS" >/dev/null 2>&1; then
+          jks_magic="$(od -An -tx1 -N4 "$keystore_path" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
+          if [[ "$jks_magic" != "FEEDFEED" ]]; then
             rm -f "$keystore_path"
-            echo "::error::The release keystore, store password, or key alias could not be validated."
+            echo "::error::NAUTAFLOW_KEYSTORE_BASE64 decoded successfully, but the file is not a JKS keystore."
             exit 1
           fi
 
-          printf 'NAUTAFLOW_KEYSTORE_PATH=%s\n' "$keystore_path" >> "$GITHUB_ENV"
+          if ! keytool -list -storetype JKS -keystore "$keystore_path" \
+            -storepass "$NAUTAFLOW_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+            rm -f "$keystore_path"
+            echo "::error::JKS format is valid, but NAUTAFLOW_KEYSTORE_PASSWORD could not open the keystore (or the JKS contents are damaged)."
+            exit 1
+          fi
+
+          if [[ "$NAUTAFLOW_KEY_ALIAS" != "nautaflow-release" ]]; then
+            rm -f "$keystore_path"
+            echo "::error::NAUTAFLOW_KEY_ALIAS does not match the required alias nautaflow-release."
+            exit 1
+          fi
+
+          diagnostic_dir="$RUNNER_TEMP/nautaflow-signing-check"
+          umask 077
+          mkdir -p "$diagnostic_dir"
+          trap 'rm -rf "$diagnostic_dir"' EXIT
+
+          if ! keytool -list -v -storetype JKS -keystore "$keystore_path" \
+            -storepass "$NAUTAFLOW_KEYSTORE_PASSWORD" \
+            -alias nautaflow-release > "$diagnostic_dir/entry.txt" 2>/dev/null; then
+            rm -f "$keystore_path"
+            echo "::error::The JKS opened successfully, but alias nautaflow-release does not exist or cannot be read."
+            exit 1
+          fi
+
+          if ! grep -q 'Entry type: PrivateKeyEntry' "$diagnostic_dir/entry.txt"; then
+            rm -f "$keystore_path"
+            echo "::error::Alias nautaflow-release exists, but its entry is not a PrivateKeyEntry."
+            exit 1
+          fi
+
+          if ! keytool -certreq -storetype JKS -keystore "$keystore_path" \
+            -storepass "$NAUTAFLOW_KEYSTORE_PASSWORD" \
+            -alias nautaflow-release \
+            -keypass "$NAUTAFLOW_KEY_PASSWORD" \
+            -file "$diagnostic_dir/key-validation.csr" >/dev/null 2>&1; then
+            rm -f "$keystore_path"
+            echo "::error::The keystore, alias, and PrivateKeyEntry are valid, but NAUTAFLOW_KEY_PASSWORD could not unlock the private key."
+            exit 1
+          fi
+
+          expected_keystore_fingerprint="4F3B15D2587097364C7DC307C334211E934844C0D389B46AF26AA6504B9C2880"
+          actual_keystore_fingerprint="$(awk -F': ' '/SHA256:/{gsub(/[:[:space:]]/, "", $2); print toupper($2); exit}' "$diagnostic_dir/entry.txt")"
+          if [[ "$actual_keystore_fingerprint" != "$expected_keystore_fingerprint" ]]; then
+            rm -f "$keystore_path"
+            echo "::error::The keystore entry is valid, but its certificate SHA-256 does not match the authorized NautaFlow fingerprint."
+            exit 1
+          fi
+
+          printf 'NAUTAFLOW_KEYSTORE_PATH=%s\\n' "$keystore_path" >> "$GITHUB_ENV"
 
       - name: Run tests, lint, and assemble signed release APK
         shell: bash
