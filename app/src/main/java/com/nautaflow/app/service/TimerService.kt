@@ -11,6 +11,7 @@ import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import com.nautaflow.app.MainActivity
 import com.nautaflow.app.NautaFlowApplication
+import com.nautaflow.app.data.TimerLogic
 import com.nautaflow.app.R
 import java.util.Locale
 
@@ -67,12 +68,8 @@ class TimerService : Service() {
             } else removeBubble()
             updateNotification(formatted)
 
-            listOf(30, 15, 5).forEach { minutes ->
-                val thresholdSeconds = minutes * 60L
-                if (state.durationSeconds >= thresholdSeconds &&
-                    remaining <= thresholdSeconds &&
-                    repository.markAlertFired(minutes)
-                ) {
+            TimerLogic.alertsToFire(state.durationSeconds, remaining, state.firedAlerts).forEach { minutes ->
+                if (repository.markAlertFired(minutes)) {
                     val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
                     manager.notify(ALERT_ID + minutes, NotificationCompat.Builder(this@TimerService, CHANNEL)
                         .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
@@ -169,9 +166,14 @@ class TimerService : Service() {
             context.startService(intent)
         }
 
+        fun resume(context: Context) {
+            val intent = Intent(context, TimerService::class.java).setAction(ACTION_RESUME)
+            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+        }
+
         fun stop(context: Context) {
             val intent = Intent(context, TimerService::class.java).setAction(ACTION_STOP)
-            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+            context.startService(intent)
         }
     }
 }
