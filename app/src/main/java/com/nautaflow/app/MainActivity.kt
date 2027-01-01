@@ -26,8 +26,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.nautaflow.app.data.AppStore
-import com.nautaflow.app.model.TimerState
-import kotlinx.coroutines.flow.collect
 import com.nautaflow.app.service.TimerService
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -47,8 +45,6 @@ private enum class Destination(val label: String) { HOME("Inicio"), PLANS("Plane
 private fun NautaFlowApp() {
     val context = LocalContext.current
     val store = remember { AppStore(context) }
-    val timerRepository = remember { (context.applicationContext as NautaFlowApplication).timerRepository }
-    val timerState by timerRepository.state.collectAsState()
     var destination by remember { mutableStateOf(Destination.HOME) }
     var dark by remember { mutableStateOf(true) }
     val colors = if (Build.VERSION.SDK_INT >= 31) {
@@ -78,6 +74,8 @@ private fun NautaFlowApp() {
 @Composable
 private fun HomeScreen(modifier: Modifier, store: AppStore, onPlans: () -> Unit, onNauta: () -> Unit, dark: Boolean, onTheme: () -> Unit) {
     val context = LocalContext.current
+    val timerRepository = remember { (context.applicationContext as NautaFlowApplication).timerRepository }
+    val timerState by timerRepository.state.collectAsState()
     var showTimer by remember { mutableStateOf(false) }
     val overlayLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
     val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -102,7 +100,7 @@ private fun HomeScreen(modifier: Modifier, store: AppStore, onPlans: () -> Unit,
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("CENTRO DE CONTROL", style = MaterialTheme.typography.labelMedium)
                     Text(if (timerState.isRunning) "Temporizador activo" else "Todo listo para conectar", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(if (running) formatTime(timerState.remainingSeconds) else "Administra tu sesión Nauta desde un solo lugar.", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                    Text(if (timerState.isRunning) formatTime(timerState.remainingSeconds) else "Administra tu sesión Nauta desde un solo lugar.", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
                     if (running) Text("Conteo local iniciado manualmente", style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -124,7 +122,7 @@ private fun HomeScreen(modifier: Modifier, store: AppStore, onPlans: () -> Unit,
                     }
                     Text("Inicia un conteo y mantenlo visible sobre otras aplicaciones. Necesita permiso para mostrarse encima de otras apps.", style = MaterialTheme.typography.bodyMedium)
                     if (running) {
-                        Text(formatTime(remaining), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                        Text(formatTime(timerState.remainingSeconds), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                         OutlinedButton(onClick = { TimerService.stop(context) }) { Icon(Icons.Default.Stop, null); Spacer(Modifier.width(8.dp)); Text("Detener") }
                     } else {
                         Button(onClick = { showTimer = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Iniciar temporizador") }
