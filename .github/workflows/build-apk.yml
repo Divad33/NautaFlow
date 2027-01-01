@@ -134,7 +134,7 @@ jobs:
             exit 1
           fi
 
-          printf 'NAUTAFLOW_KEYSTORE_PATH=%s\\n' "$keystore_path" >> "$GITHUB_ENV"
+          printf 'NAUTAFLOW_KEYSTORE_PATH=%s\n' "$keystore_path" >> "$GITHUB_ENV"
 
       - name: Run tests, lint, and assemble signed release APK
         shell: bash
