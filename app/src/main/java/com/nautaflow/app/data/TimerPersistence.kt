@@ -12,7 +12,8 @@ internal data class PersistedTimer(
     val bootCount: Int,
     val durationSeconds: Long,
     val firedAlertsMask: Int,
-    val lastWallTime: Long
+    val lastWallTime: Long,
+    val recoveryUncertain: Boolean
 )
 
 /**
@@ -35,7 +36,8 @@ internal class TimerPersistence(context: Context) {
                 bootCount = prefs.getInt(KEY_BOOT_COUNT, -1),
                 durationSeconds = prefs.getLong(KEY_DURATION, 0L),
                 firedAlertsMask = prefs.getInt(KEY_FIRED_ALERTS, 0),
-                lastWallTime = prefs.getLong(KEY_LAST_WALL, 0L)
+                lastWallTime = prefs.getLong(KEY_LAST_WALL, 0L),
+                recoveryUncertain = prefs.getBoolean(KEY_RECOVERY_UNCERTAIN, false)
             )
         }
 
@@ -51,7 +53,8 @@ internal class TimerPersistence(context: Context) {
                 bootCount = -1,
                 durationSeconds = 0L,
                 firedAlertsMask = 0,
-                lastWallTime = 0L
+                lastWallTime = 0L,
+                recoveryUncertain = false
             )
         }
         return null
@@ -68,11 +71,20 @@ internal class TimerPersistence(context: Context) {
         .putLong(KEY_DURATION, timer.durationSeconds)
         .putInt(KEY_FIRED_ALERTS, timer.firedAlertsMask)
         .putLong(KEY_LAST_WALL, timer.lastWallTime)
+        .putBoolean(KEY_RECOVERY_UNCERTAIN, false)
+        .commit()
+
+    fun markUncertain(): Boolean = prefs.edit()
+        .putInt(KEY_VERSION, VERSION)
+        .putBoolean(KEY_RUNNING, false)
+        .putBoolean(KEY_RECOVERY_UNCERTAIN, true)
+        .remove(KEY_END)
         .commit()
 
     fun markStopped(): Boolean = prefs.edit()
         .putInt(KEY_VERSION, VERSION)
         .putBoolean(KEY_RUNNING, false)
+        .putBoolean(KEY_RECOVERY_UNCERTAIN, false)
         .remove(KEY_END)
         .commit()
 
@@ -89,5 +101,6 @@ internal class TimerPersistence(context: Context) {
         private const val KEY_DURATION = "timer_duration_seconds"
         private const val KEY_FIRED_ALERTS = "timer_fired_alerts"
         private const val KEY_LAST_WALL = "timer_last_wall"
+        private const val KEY_RECOVERY_UNCERTAIN = "timer_recovery_uncertain"
     }
 }
